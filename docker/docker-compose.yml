@@ -1,0 +1,241 @@
+# Docker Compose -- Phase 1 (ARCHITECTURE.md section 6: backend, frontend, db;
+# no separate worker/queue service).
+#
+# STATUS: `docker compose config --quiet` was validated during the
+# release-hardening pass. An image build still requires an available
+# Linux Docker daemon and remains a deployment-time smoke check.
+#
+# Fixed this pass: the backend service previously ran Uvicorn with
+# --reload and bind-mounted the source tree (./backend:/app) --
+# both dev-only patterns that would have been live in ANY environment
+# using this file as-is, including a production deploy that only set
+# ENVIRONMENT=production (that variable was never actually read by
+# the command/volumes, only by the application's own internal guards).
+# For local hot-reload, add an uncommitted docker-compose.override.yml
+# (Compose's standard mechanism for this, loaded automatically) rather
+# than relying on the base file -- see DEPLOYMENT_GUIDE.md.
+#
+# Recommendation, not forced here: the `db` service's host port
+# exposure (${POSTGRES_PORT:-5432}:5432) is convenient for local dev
+# DB-client access but widens attack surface in production; consider
+# removing that `ports:` mapping (or binding it to 127.0.0.1 only) in
+# a production overlay, leaving Postgres reachable only from other
+# containers on the internal compose network. Not changed unilaterally
+# since some deployments intentionally want external DB access via a
+# separately firewalled path.
+#
+# The `frontend` service below now points at the real frontend build
+# (frontend-handoff/frontend/) -- see that service's own comment block
+# for what changed and why (Claude B / perf pass). It was previously a
+# STUB with a nonexistent build path.
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      # BUG-017 fix: no weak default -- was ${POSTGRES_PASSWORD:-postgres},
+      # a well-known/guessable credential. Same pattern already used for
+      # JWT_SECRET_KEY below: fails fast at compose-up time if unset,
+      # rather than silently running with a known password.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set -- generate one, e.g. `openssl rand -base64 24`}
+      POSTGRES_DB: ${POSTGRES_DB:-vulnscanner}
+    ports:
+      - "${POSTGRES_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]  # username-only default is fine here (not a secret)
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      # Resolved relative to THIS file's own location
+      # (backend/docker/docker-compose.yml), not relative to wherever
+      # `docker compose` is invoked from -- Compose always resolves
+      # build.context relative to the compose file itself. This was
+      # previously `./backend`, which pointed at a nonexistent
+      # backend/docker/backend/ and would have failed outright the
+      # first time anyone actually ran `docker compose up` against
+      # this file. Fixed to `..`, i.e. backend/docker/.. = backend/,
+      # where Dockerfile/app/database/requirements.txt all actually
+      # live as siblings.
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      METRICS_ENABLED: ${METRICS_ENABLED:-false}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@db:5432/${POSTGRES_DB:-vulnscanner}
+      REPORTS_STORAGE_DIR: /app/data/reports
+      REPORT_RETENTION_DAYS: ${REPORT_RETENTION_DAYS:-0}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set -- see backend/.env.example}
+      # Perf pass (Claude B): default was ["http://localhost:5173"] --
+      # the Vite DEV server's port, not where this compose file's own
+      # `frontend` service (nginx-served static build, see above)
+      # actually listens. Left as-is, the dockerized frontend's own API
+      # calls would be rejected by CORS. 5173 kept too since that's
+      # still correct for `npm run dev` outside Docker.
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-["http://localhost:5173","http://localhost:8080"]}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      #
+      # Infra hardening (Claude B): everything below was flagged as a
+      # silent deployment gap -- every value here already exists as a
+      # real settings.py field with its own real default; this block
+      # was simply never updated as those fields were added across
+      # Phase 2, so anyone deploying via `docker compose up` had no way
+      # to override any of it. Defaults below match settings.py's own
+      # defaults exactly (checked directly against that file, not
+      # copied from memory) -- this changes NO runtime behavior for
+      # anyone not already setting these in their shell/`.env`, it only
+      # makes them actually overridable.
+      #
+      # --- Scan orchestration (previously undocumented anywhere in
+      # compose -- found missing entirely during Phase 2 RBAC review,
+      # per settings.py's own comment on these two fields) ---
+      SCAN_MAX_CONCURRENT_SCANS: ${SCAN_MAX_CONCURRENT_SCANS:-5}
+      SCAN_PAUSE_POLL_INTERVAL_SECONDS: ${SCAN_PAUSE_POLL_INTERVAL_SECONDS:-2}
+      #
+      # --- Background Scheduler (Claude B, r10) ---
+      SCHEDULER_POLL_INTERVAL_SECONDS: ${SCHEDULER_POLL_INTERVAL_SECONDS:-30}
+      SCHEDULER_MAX_RETRY_COUNT: ${SCHEDULER_MAX_RETRY_COUNT:-5}
+      SCHEDULER_RETRY_BACKOFF_BASE_SECONDS: ${SCHEDULER_RETRY_BACKOFF_BASE_SECONDS:-60}
+      #
+      # --- AI Intelligence (Claude A) -- defaults to "offline" (zero
+      # network calls, no secret required), so leaving every var below
+      # unset is safe and functional, not just "has a default." ---
+      AI_PROVIDER: ${AI_PROVIDER:-offline}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      LOCAL_LLM_BASE_URL: ${LOCAL_LLM_BASE_URL:-http://localhost:11434/v1}
+      LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-llama3}
+      LOCAL_LLM_API_KEY: ${LOCAL_LLM_API_KEY:-}
+      AI_REQUEST_TIMEOUT_SECONDS: ${AI_REQUEST_TIMEOUT_SECONDS:-20.0}
+      AI_MAX_TOKENS: ${AI_MAX_TOKENS:-700}
+      AI_CACHE_TTL_SECONDS: ${AI_CACHE_TTL_SECONDS:-900}
+      #
+      # --- Identity & Authentication, Phase 2 expansion (Claude A) ---
+      PASSWORD_MIN_LENGTH: ${PASSWORD_MIN_LENGTH:-12}
+      PASSWORD_MAX_LENGTH: ${PASSWORD_MAX_LENGTH:-128}
+      REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-true}
+      ACCOUNT_LOCKOUT_THRESHOLD: ${ACCOUNT_LOCKOUT_THRESHOLD:-5}
+      ACCOUNT_LOCKOUT_BASE_SECONDS: ${ACCOUNT_LOCKOUT_BASE_SECONDS:-60}
+      ACCOUNT_LOCKOUT_MAX_SECONDS: ${ACCOUNT_LOCKOUT_MAX_SECONDS:-3600}
+      PASSWORD_RESET_TOKEN_TTL_MINUTES: ${PASSWORD_RESET_TOKEN_TTL_MINUTES:-30}
+      EMAIL_VERIFICATION_TOKEN_TTL_MINUTES: ${EMAIL_VERIFICATION_TOKEN_TTL_MINUTES:-1440}
+      PASSWORD_HISTORY_SIZE: ${PASSWORD_HISTORY_SIZE:-5}
+      REMEMBER_ME_FALSE_REFRESH_TOKEN_HOURS: ${REMEMBER_ME_FALSE_REFRESH_TOKEN_HOURS:-12}
+      # "console" (default) logs the email instead of sending it --
+      # zero config needed for local dev/demo, same posture as
+      # AI_PROVIDER=offline above. Set EMAIL_PROVIDER=smtp + the SMTP_*
+      # vars below to actually send mail.
+      # Production rejects the console provider because it would write
+      # password-reset/account-action links to logs. Require an explicit
+      # real delivery provider instead of shipping an unsafe default.
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:?EMAIL_PROVIDER must be set to smtp in production}
+      EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-no-reply@vulnscanner.local}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      # Used only to build links embedded in emails (password reset /
+      # email verification) -- NOT a CORS or security setting. Default
+      # matches CORS_ALLOWED_ORIGINS's own dev-server-port assumption;
+      # override to your real frontend URL in any real deployment, same
+      # as CORS_ALLOWED_ORIGINS above needs its own override there.
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:5173}
+      CHANGE_PASSWORD_RATE_LIMIT_ATTEMPTS: ${CHANGE_PASSWORD_RATE_LIMIT_ATTEMPTS:-5}
+      CHANGE_PASSWORD_RATE_LIMIT_WINDOW_SECONDS: ${CHANGE_PASSWORD_RATE_LIMIT_WINDOW_SECONDS:-300}
+      REFRESH_RATE_LIMIT_ATTEMPTS: ${REFRESH_RATE_LIMIT_ATTEMPTS:-20}
+      REFRESH_RATE_LIMIT_WINDOW_SECONDS: ${REFRESH_RATE_LIMIT_WINDOW_SECONDS:-300}
+      LOGIN_USERNAME_RATE_LIMIT_ATTEMPTS: ${LOGIN_USERNAME_RATE_LIMIT_ATTEMPTS:-10}
+      LOGIN_USERNAME_RATE_LIMIT_WINDOW_SECONDS: ${LOGIN_USERNAME_RATE_LIMIT_WINDOW_SECONDS:-3600}
+    ports:
+      - "${BACKEND_BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - report_data:/app/data/reports
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # No bind-mount, no --reload here on purpose (release-hardening
+    # pass): this base file is what ships. Bind-mounting the source
+    # tree and running Uvicorn's dev-only --reload flag both belong in
+    # a LOCAL, uncommitted docker-compose.override.yml -- Compose loads
+    # it automatically alongside this file if present, which is the
+    # standard, built-in mechanism for a dev/prod split, not something
+    # invented for this project. See DEPLOYMENT_GUIDE.md for the
+    # override snippet.
+    #
+    # `-c database/alembic.ini`: with build context = backend/, `COPY
+    # . .` (Dockerfile) lands alembic.ini at /app/database/alembic.ini,
+    # not /app/alembic.ini -- Alembic's CLI only looks for a bare
+    # `alembic.ini` in the CURRENT directory by default, so a plain
+    # `alembic upgrade head` here would fail with "can't locate config
+    # file" the moment this actually ran. Explicit `-c` path fixes
+    # that. Deliberately NOT `cd database && alembic upgrade head`
+    # instead -- see alembic.ini's own script_location comment for why
+    # this container's CWD (/app) needs to stay as-is for env.py's
+    # `import app.models`/`app.config.settings` to resolve.
+    #
+    # Integration review (Claude E): this `command:` entirely replaces
+    # the Dockerfile's CMD (that's how Compose works), so the
+    # Dockerfile's own UVICORN_WORKERS-aware CMD never actually runs
+    # here -- added ${UVICORN_WORKERS:-1} explicitly so the env var
+    # Claude B introduced has one consistent effect regardless of
+    # whether the image is run via this compose file or `docker run`
+    # directly, instead of silently doing nothing in the path that's
+    # actually used day to day.
+    command: >
+      sh -c "alembic -c database/alembic.ini upgrade head &&
+             python -m app.db.seed &&
+             exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${UVICORN_WORKERS:-1}"
+
+  # Perf pass (Claude B): was a STUB pointing build.context at
+  # `./frontend` (relative to this file at backend/docker/), a path
+  # that has never existed -- `docker compose up` would fail outright
+  # at the build step for this service. The real frontend now lives at
+  # frontend-handoff/frontend/ (confirmed on disk: real Dockerfile,
+  # nginx.conf, package.json + package-lock.json, vite.config.ts).
+  # Wired the actual location and its actual serve port -- the
+  # frontend's own Dockerfile builds a static bundle and serves it via
+  # nginx on 8080 (non-root-safe port, see that Dockerfile's own
+  # comment), not the Vite dev server's 5173, so FRONTEND_PORT now maps
+  # host -> 8080, not 5173. VITE_API_BASE_URL is also a Vite BUILD-TIME
+  # value (inlined into the static bundle), not a container runtime env
+  # var, so it's passed as a build arg here, not `environment:` (see
+  # that Dockerfile's own comment for why an `environment:` entry here
+  # would silently have no effect).
+  #
+  # Flagging for Claude E: frontend-handoff/configuration/ contains a
+  # byte-for-byte-similar but NOT identical duplicate of this
+  # Dockerfile/nginx.conf (npm install vs npm ci, no gzip block) --
+  # didn't touch it since I don't know which directory CI actually
+  # builds from; only wired the one this compose file now points at.
+  frontend:
+    build:
+      context: ../../frontend-handoff/frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000/api/v1}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-8080}:8080"
+
+volumes:
+  postgres_data:
+  report_data:

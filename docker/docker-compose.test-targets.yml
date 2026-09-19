@@ -1,0 +1,97 @@
+# Shared, known-answer test-target environment for scanner accuracy
+# work (Multi-Claude Task Pack Prompt 8, ground rule 3). Brings up:
+#   - DVWA (SQLi/XSS/command-injection, adjustable security level)
+#   - OWASP Juice Shop (SQLi/XSS/IDOR/SSRF-adjacent, broad OWASP Top 10)
+#   - OWASP WebGoat (+ WebWolf) -- SSTI/XXE/deserialization lessons that
+#     DVWA/Juice Shop don't reliably cover (see TEST_TARGETS.md)
+#   - hardened-baseline -- a small, deliberately CORRECTLY-configured
+#     nginx instance (proper security headers, real self-signed TLS,
+#     a real 404 for unknown paths) as the "should produce zero
+#     findings" control every scanner needs and none of the three
+#     intentionally-vulnerable apps above can serve as.
+#
+# STATUS -- stated plainly per this project's own QA discipline (see
+# docker/docker-compose.yml's own header comment for precedent):
+# this file was written and reviewed by reading each image's public
+# documentation, NOT executed. The sandbox this was authored in has
+# no `docker` binary and no network egress (confirmed directly: both
+# `docker --version` and `pip install` fail outright here -- see
+# HANDOFF_claude8_module_skip_and_test_harness.md for the exact
+# commands and output). Whoever runs this file first should treat
+# that as the real first execution and report back anything wrong
+# with it -- image tag drift, a changed default port, a changed
+# first-run setup step -- rather than assuming it's already been
+# proven to work.
+#
+# All four services bind to 127.0.0.1 only, not 0.0.0.0 -- these are
+# deliberately vulnerable applications; the intent is "reachable from
+# the scanner running on the same machine," never "reachable from the
+# network." Do not remove the 127.0.0.1 prefix to "make it easier" to
+# reach from a remote scanner runner -- run the scanner on the same
+# host, or put both behind a private, firewalled network you control
+# instead. Per the shared preamble's rule 3, do not point any scanner
+# module at anything from this file over the open internet.
+
+services:
+  dvwa:
+    # Bundles Apache + PHP + its own internal MySQL in one container --
+    # no separate db service needed. First-run requirement (manual,
+    # by design, not something this file can automate): open
+    # http://127.0.0.1:8081/setup.php and click "Create / Reset
+    # Database" once before the app has any data. Default creds
+    # admin/password. Security level (impacts which payloads should
+    # succeed) is set per-session via DVWA Security tab; set it to
+    # "low" first for a known-vulnerable baseline before testing
+    # higher levels, and record which level each accuracy run used --
+    # see TEST_TARGETS.md.
+    image: vulnerables/web-dvwa
+    container_name: vulnscan-test-dvwa
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8081:80"
+
+  juice-shop:
+    # Single-container, no setup step -- vulnerable from first boot.
+    image: bkimminich/juice-shop
+    container_name: vulnscan-test-juiceshop
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8082:3000"
+
+  webgoat:
+    # Official OWASP image. WebGoat itself on 8080 (mapped to 8083
+    # here to avoid clashing with this project's own frontend
+    # convention), its companion WebWolf callback-capture server on
+    # 9090 (mapped to 9091). App path is /WebGoat, not /, once it's up
+    # -- e.g. http://127.0.0.1:8083/WebGoat. Needed specifically for
+    # SSTI/XXE/insecure-deserialization lessons (Claude #2's task) --
+    # DVWA/Juice Shop don't reliably expose all three of those classes
+    # with documented, known-answer endpoints.
+    image: webgoat/webgoat
+    container_name: vulnscan-test-webgoat
+    restart: unless-stopped
+    environment:
+      TZ: "Etc/UTC"
+    ports:
+      - "127.0.0.1:8083:8080"
+      - "127.0.0.1:9091:9090"
+
+  hardened-baseline:
+    # NOT a public image -- built from ./test-targets/hardened-baseline
+    # (this repo). A plain `nginx:alpine` with no config changes is
+    # NOT an adequate "zero findings" control: it has no security
+    # headers set, serves plaintext HTTP only, and (depending on
+    # config) can return non-standard 404s -- a scanner could show
+    # zero findings against it for the wrong reasons. This build
+    # explicitly sets the security headers security_header_scanner
+    # checks for, terminates real (self-signed, generated at container
+    # start -- see entrypoint.sh) TLS on 443, and serves a real 404 for
+    # any path outside the two it defines -- see that directory's own
+    # README for the exact, itemized "why each line is here" mapping.
+    build:
+      context: ./test-targets/hardened-baseline
+    container_name: vulnscan-test-hardened-baseline
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8443:443"
+      - "127.0.0.1:8080:80"

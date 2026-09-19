@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vulnerability Scan Report — {{ data.target_value }}</title>
+<style>
+  @page { size: A4; margin: 2cm; @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 9px; color: #888; } }
+  body { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 11px; color: #1a1a1a; line-height: 1.5; }
+  h1 { font-size: 22px; border-bottom: 2px solid #1a1a1a; padding-bottom: 8px; }
+  h2 { font-size: 15px; margin-top: 28px; color: #1a1a1a; border-bottom: 1px solid #ccc; padding-bottom: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #ddd; font-size: 10px; }
+  th { background: #f2f2f2; }
+  .band-critical { color: #c0392b; font-weight: bold; }
+  .band-high { color: #d35400; font-weight: bold; }
+  .band-medium { color: #b9950a; font-weight: bold; }
+  .band-low { color: #27ae60; font-weight: bold; }
+  .severity-badge { display: inline-block; padding: 2px 8px; border-radius: 3px; font-size: 9px; font-weight: bold; color: white; }
+  .sev-critical { background: #c0392b; }
+  .sev-high { background: #d35400; }
+  .sev-medium { background: #b9950a; }
+  .sev-low { background: #27ae60; }
+  .sev-info { background: #7f8c8d; }
+  .confidence-low { font-style: italic; color: #999; }
+  .confidence-low::after { content: " (unconfirmed match)"; }
+  .disclosure { font-size: 9px; color: #555; border: 1px solid #ddd; padding: 10px; margin-top: 20px; background: #fafafa; }
+  .appendix-block { font-family: monospace; font-size: 9px; white-space: pre-wrap; background: #f7f7f7; padding: 8px; border: 1px solid #eee; margin-bottom: 12px; }
+  .partial-failure-note { color: #c0392b; font-weight: bold; }
+</style>
+</head>
+<body>
+
+<h1>Vulnerability Scan Report</h1>
+
+<!-- 1. Executive Summary -->
+<h2>1. Executive Summary</h2>
+<p>
+  A security scan of <strong>{{ data.target_value }}</strong> ({{ data.target_type }}) was completed on
+  {{ data.scan.completed_at.strftime('%Y-%m-%d %H:%M UTC') if data.scan.completed_at else 'an unspecified date' }}.
+  {% if data.risk_overall_score is not none %}
+    The Overall Risk Score is <strong class="band-{{ data.risk_band|lower }}">{{ data.risk_overall_score }}/10 ({{ data.risk_band }})</strong>.
+  {% else %}
+    <strong>No Overall Risk Score is available for this scan.</strong>
+  {% endif %}
+  {% set total_findings = data.all_findings_flat|length %}
+  {% if total_findings == 0 %}
+    No issues were detected during this scan.
+  {% else %}
+    {{ total_findings }} finding(s) were identified across all severity levels.
+    {% if data.risk_primary_driver %}
+      The most significant issue was: {{ data.risk_primary_driver.title }} (effective score {{ data.risk_primary_driver.effective_score }}).
+    {% endif %}
+  {% endif %}
+</p>
+
+<!-- 2. Target Information -->
+<h2>2. Target Information</h2>
+<table>
+  <tr><th>Target</th><td>{{ data.target_value }}</td></tr>
+  <tr><th>Type</th><td>{{ data.target_type }}</td></tr>
+  {% if data.resolved_ip %}<tr><th>Resolved IP</th><td>{{ data.resolved_ip }}</td></tr>{% endif %}
+  <tr><th>Scan Initiated</th><td>{{ data.scan.started_at.strftime('%Y-%m-%d %H:%M UTC') if data.scan.started_at else 'N/A' }}</td></tr>
+  <tr><th>Initiating Admin</th><td>{{ data.initiating_username }}</td></tr>
+</table>
+
+<!-- 3. Scan Metadata -->
+<h2>3. Scan Metadata</h2>
+<table>
+  <tr><th>Scan ID</th><td>{{ data.scan.id }}</td></tr>
+  <tr><th>Started</th><td>{{ data.scan.started_at.strftime('%Y-%m-%d %H:%M UTC') if data.scan.started_at else 'N/A' }}</td></tr>
+  <tr><th>Completed</th><td>{{ data.scan.completed_at.strftime('%Y-%m-%d %H:%M UTC') if data.scan.completed_at else 'N/A' }}</td></tr>
+  <tr><th>Duration</th><td>{{ data.duration_seconds }} seconds</td></tr>
+  <tr><th>Status</th>
+    <td>
+      {{ data.scan.status }}
+      {% if data.scan.status == 'COMPLETED_WITH_ERRORS' %}
+        <div class="partial-failure-note">
+          This scan completed with one or more module failures. Results below are based only on modules that
+          succeeded. Failed module(s):
+          {% for m in data.module_statuses if m.status == 'FAILED' %}{{ m.name }} ({{ m.error_message }}){{ ", " if not loop.last }}{% endfor %}
+        </div>
+      {% endif %}
+    </td>
+  </tr>
+</table>
+<table>
+  <tr><th>Module</th><th>Status</th><th>Summary</th></tr>
+  {% for m in data.module_statuses %}
+  <tr><td>{{ m.name }}</td><td>{{ m.status }}</td><td>{{ m.summary or "" }}</td></tr>
+  {% endfor %}
+</table>
+
+<!-- 4. Port Summary -->
+<h2>4. Port Summary</h2>
+{% if data.ports %}
+<table>
+  <tr><th>Port</th><th>Protocol</th><th>State</th></tr>
+  {% for p in data.ports %}
+  <tr><td>{{ p.port }}</td><td>{{ p.protocol }}</td><td>{{ p.state }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p>No open ports detected.</p>{% endif %}
+
+<!-- 5. Services -->
+<h2>5. Services</h2>
+{% if data.services %}
+<table>
+  <tr><th>Port</th><th>Service</th><th>Version / Banner</th></tr>
+  {% for s in data.services %}
+  <tr><td>{{ s.port }}</td><td>{{ s.service or "unknown" }}</td><td>{{ s.version or "not captured" }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p>No services identified.</p>{% endif %}
+
+<!-- 6. Technologies -->
+<h2>6. Technologies</h2>
+{% if data.technologies %}
+<table>
+  <tr><th>Technology</th><th>Version</th><th>Category</th></tr>
+  {% for t in data.technologies %}
+  <tr><td>{{ t.name }}</td><td>{{ t.version or "unknown" }}</td><td>{{ t.category }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p>No technologies detected.</p>{% endif %}
+
+<!-- 7. Vulnerabilities -->
+<h2>7. Vulnerabilities</h2>
+{% for severity in ["critical", "high", "medium", "low", "info"] %}
+  {% set findings = data.findings_by_severity.get(severity, []) %}
+  {% if findings %}
+  <h3><span class="severity-badge sev-{{ severity }}">{{ severity|upper }}</span> ({{ findings|length }})</h3>
+  {% for f in findings %}
+  <p>
+    <strong>{{ f.title }}</strong> (source: {{ f.module }})<br>
+    {{ f.description }}<br>
+    {% if f.evidence %}<em>Evidence:</em> {{ f.evidence }}<br>{% endif %}
+  </p>
+  {% endfor %}
+  {% endif %}
+{% endfor %}
+{% if not data.all_findings_flat %}<p>No vulnerabilities found.</p>{% endif %}
+
+<!-- 8. CVEs -->
+<h2>8. CVEs</h2>
+{% if data.cves %}
+<table>
+  <tr><th>CVE ID</th><th>Description</th><th>CVSS</th><th>Source</th><th>Confidence</th><th>Linked Findings</th></tr>
+  {% for c in data.cves %}
+  <tr>
+    <td>{{ c.cve_id }}</td>
+    <td>{{ c.description }}</td>
+    <td>{{ c.cvss_score if c.cvss_score is not none else "N/A" }}</td>
+    <td>NVD/CIRCL</td>
+    <td class="{{ 'confidence-low' if c.confidence == 'LOW' else '' }}">{{ c.confidence }}</td>
+    <td>{{ c.linked_finding_titles|join(", ") }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p>No CVEs matched.</p>{% endif %}
+
+<!-- 9. CVSS -->
+<h2>9. CVSS</h2>
+<p>
+  CVSS scores shown above reflect published NVD/CIRCL data where available. Where no published CVSS score
+  exists for a finding, an internal severity-proxy estimate is used instead (see Risk Score section below) --
+  this estimate is NOT an authoritative CVSS score and should not be treated as one.
+</p>
+
+<!-- 10. Risk Score -->
+<h2>10. Risk Score</h2>
+{% if data.risk_overall_score is not none %}
+<p>
+  <strong class="band-{{ data.risk_band|lower }}">Overall Risk Score: {{ data.risk_overall_score }}/10 ({{ data.risk_band }})</strong><br>
+  {% if data.risk_primary_driver %}
+  Driven primarily by: {{ data.risk_primary_driver.title }} (effective score {{ data.risk_primary_driver.effective_score }}).
+  {% endif %}
+</p>
+<h3>Top Contributing Findings</h3>
+<table>
+  <tr><th>Title</th><th>Effective Score</th></tr>
+  {% for f in data.risk_top_findings %}
+  <tr><td>{{ f.title }}</td><td>{{ f.effective_score }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>No Overall Risk Score is available for this scan.</p>
+{% endif %}
+
+<!-- 11. Recommendations -->
+<h2>11. Recommendations</h2>
+{% if data.recommendations %}
+<ul>
+  {% for r in data.recommendations %}
+  <li>{{ r.text }}</li>
+  {% endfor %}
+</ul>
+{% else %}<p>No recommendations -- no findings were identified.</p>{% endif %}
+
+<!-- 12. Appendix -->
+<h2>12. Appendix — Raw Module Data</h2>
+{% for module_name, raw in data.raw_module_data.items() %}
+<h3>{{ module_name }}</h3>
+<div class="appendix-block">{{ raw|tojson(indent=2) }}</div>
+{% endfor %}
+
+<div class="disclosure">{{ disclosure_text }}</div>
+
+</body>
+</html>

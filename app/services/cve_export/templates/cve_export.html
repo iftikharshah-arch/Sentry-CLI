@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CVE Export — {{ data.cves|length }} CVE{{ 's' if data.cves|length != 1 else '' }}</title>
+<style>
+  @page { size: A4; margin: 2cm; @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 9px; color: #888; } }
+  body { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 11px; color: #1a1a1a; line-height: 1.5; }
+  h1 { font-size: 22px; border-bottom: 2px solid #1a1a1a; padding-bottom: 8px; }
+  h2 { font-size: 15px; margin-top: 28px; color: #1a1a1a; border-bottom: 1px solid #ccc; padding-bottom: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #ddd; font-size: 10px; vertical-align: top; }
+  th { background: #f2f2f2; width: 160px; }
+  .severity-badge { display: inline-block; padding: 2px 8px; border-radius: 3px; font-size: 9px; font-weight: bold; color: white; }
+  .sev-critical { background: #c0392b; }
+  .sev-high { background: #d35400; }
+  .sev-medium { background: #b9950a; }
+  .sev-low { background: #27ae60; }
+  .sev-none, .sev-unknown { background: #7f8c8d; }
+  .cve-block { page-break-inside: avoid; margin-bottom: 24px; }
+  .cwe-tag { display: inline-block; background: #eef; border: 1px solid #ccd; border-radius: 3px; padding: 1px 6px; font-size: 9px; margin-right: 4px; }
+  .not-available { color: #999; font-style: italic; }
+  .disclosure { font-size: 9px; color: #555; border: 1px solid #ddd; padding: 10px; margin-top: 20px; background: #fafafa; }
+  .truncated-note { color: #c0392b; font-weight: bold; }
+  a { color: #2c5aa0; }
+</style>
+</head>
+<body>
+
+<h1>CVE Export</h1>
+<p>Generated {{ data.generated_at }} · {{ data.cves|length }} CVE{{ 's' if data.cves|length != 1 else '' }}</p>
+{% if data.truncated %}
+<p class="truncated-note">This export was truncated to the maximum number of CVEs supported per request. Export in multiple batches for the remaining items.</p>
+{% endif %}
+
+{% for cve in data.cves %}
+<div class="cve-block">
+  <h2>{{ cve.cve_id }} <span class="severity-badge sev-{{ cve.severity }}">{{ cve.severity|upper }}</span></h2>
+  <p>{{ cve.description }}</p>
+  <table>
+    <tr><th>CVSS Score</th><td>{{ cve.cvss_score if cve.cvss_score is not none else 'Unknown' }}</td></tr>
+    <tr><th>CVSS Vector</th><td>{{ cve.cvss_vector or 'Not available' }}</td></tr>
+    <tr><th>CWE</th><td>
+      {% if cve.cwe_ids %}{% for cwe in cve.cwe_ids %}<span class="cwe-tag">{{ cwe }}</span>{% endfor %}{% else %}<span class="not-available">None identified</span>{% endif %}
+    </td></tr>
+    <tr><th>Published</th><td>{{ cve.published_date or 'Unknown' }}</td></tr>
+    <tr><th>Last Modified</th><td>{{ cve.last_modified_date or 'Unknown' }}</td></tr>
+    <tr><th>Vendor / Product</th><td>{{ (cve.vendor + ' / ' + cve.product) if cve.vendor and cve.product else 'Not identified' }}</td></tr>
+    <tr><th>EPSS Score</th><td><span class="not-available">{{ cve.epss_score if cve.epss_score is not none else 'Not available' }}</span></td></tr>
+    <tr><th>Known Exploit</th><td><span class="not-available">{% if cve.exploit_available is none %}Not tracked{% elif cve.exploit_available %}Yes{% else %}No{% endif %}</span></td></tr>
+    <tr><th>References</th><td>
+      {% if cve.references %}{% for ref in cve.references %}<a href="{{ ref }}">{{ ref }}</a><br>{% endfor %}{% else %}<span class="not-available">None</span>{% endif %}
+    </td></tr>
+    <tr><th>NVD Link</th><td><a href="{{ cve.nvd_url }}">{{ cve.nvd_url }}</a></td></tr>
+  </table>
+</div>
+{% endfor %}
+
+<div class="disclosure">{{ data.disclosure_text }}</div>
+
+</body>
+</html>

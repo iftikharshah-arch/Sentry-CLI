@@ -1,0 +1,67 @@
+name: CLI tests
+
+"on":
+  push:
+    paths:
+      - "backend/**"
+      - ".github/workflows/cli.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/cli.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          # Matches pyproject.toml's requires-python = ">=3.11"
+          python-version: "3.11"
+
+      - name: Install CLI + engine dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-cli.lock
+          pip install -e . --no-deps
+          pip install -r requirements.txt
+          # pytest-asyncio is required: several test files (this
+          # round's test_throttle_manual.py plus the pre-existing
+          # tests/unit/test_tls_scanner.py) use `async def test_*`
+          # with an explicit @pytest.mark.asyncio marker. Without the
+          # plugin installed, plain pytest does not await these --
+          # depending on pytest's version that's either a collection
+          # error or (worse) a silent false "passed" with the test
+          # body never actually executed. Found and fixed during
+          # round-2 gatekeeper integration; see
+          # HANDOFF_cliB_integration.md.
+          pip install pytest pytest-asyncio
+
+      - name: Compile check (app + tests)
+        run: python -m compileall app tests
+
+      - name: Round 5 pure-core contract checks
+        run: |
+          python test_html_parser_manual.py
+          python test_js_route_parser.py
+          python test_redaction.py
+          python verify_auth_config.py
+          python test_scan_profiles_manual.py
+          python test_finding_dedup_manual.py
+          python test_round5_completion_manual.py
+          python tests/fixtures/round5/run_smoke_tests.py
+
+      - name: Public-readiness local contract checks
+        run: |
+          python scripts/run_public_readiness_benchmark.py
+          pytest -q tests/unit/test_public_readiness_contracts.py
+
+      - name: Run test suite
+        run: pytest tests/ -v

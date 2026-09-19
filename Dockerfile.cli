@@ -1,0 +1,91 @@
+# CLI-only image for `vulnscan` -- deliberately separate from the
+# repo-root `Dockerfile`, which builds the full FastAPI server (see
+# that file's own comments: EXPOSE 8000, uvicorn entrypoint, WeasyPrint
+# system libs for PDF report generation, Postgres client libs, etc.).
+# This image exists precisely because none of that belongs in a
+# standalone scanner: `pyproject.toml`'s own `cli` extra comment says
+# it as much ("CLI-only install ... deliberately excludes
+# fastapi/sqlalchemy/alembic/etc"). Named Dockerfile.cli rather than
+# overwriting the existing Dockerfile so both images can be built from
+# the same `backend/` context without colliding -- see this feature's
+# handoff (HANDOFF_cliB_packaging.md) for the exact build command and
+# the naming question flagged for the gatekeeper.
+#
+# NOT built/tested in this environment -- no `docker` binary and no
+# network access in this sandbox (confirmed: `pip install` itself
+# fails here for the same reason). Reviewed line-by-line instead; see
+# the handoff for exactly what was and wasn't checked.
+
+# --- Builder stage ---
+# Multi-stage for the same reason as the server Dockerfile: keep pip's
+# download/build cache and (if any dependency ever needs one) a
+# compiler toolchain out of the shipped image. In practice the CLI's
+# three engine dependencies -- httpx, dnspython, pydantic (pydantic's
+# compiled core, pydantic-core, ships prebuilt wheels for standard
+# linux/amd64 and arm64, so no compiler should be needed even in this
+# stage) -- are expected to install from wheels alone. The builder
+# stage is kept anyway: it costs nothing at runtime and is one less
+# thing to reconsider if a future dependency doesn't ship a wheel for
+# whatever platform this gets built on.
+FROM python:3.11-slim AS builder
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /build
+
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+# pyproject.toml declares typer/rich under the `cli` extra but has no
+# top-level [project].dependencies at all -- so `pip install .[cli]`
+# alone would NOT pull in httpx/dnspython/pydantic, the engine's own
+# runtime deps (confirmed by reading pyproject.toml directly: there is
+# no `dependencies = [...]` key under [project]). Pinning them here to
+# the exact versions requirements.txt already uses elsewhere in the
+# repo, so this image doesn't silently drift from what's tested there.
+# FLAGGED for the gatekeeper in the handoff: the real fix is adding a
+# `dependencies = [...]` list to pyproject.toml's [project] table so
+# `pip install .[cli]` is sufficient on its own and this Dockerfile
+# doesn't have to duplicate version pins -- not done here since this
+# feature owns Dockerfile.cli, not pyproject.toml.
+COPY pyproject.toml .
+COPY app ./app
+RUN pip install --no-cache-dir \
+        "httpx==0.27.2" \
+        "dnspython==2.6.1" \
+        "pydantic==2.9.2" \
+    && pip install --no-cache-dir --no-deps .[cli]
+
+# --- Runtime stage ---
+FROM python:3.11-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH"
+
+WORKDIR /app
+
+RUN useradd --create-home --shell /bin/bash appuser
+
+COPY --from=builder --chown=appuser:appuser /opt/venv /opt/venv
+# Only what a scan actually needs at runtime: the `app` package (the
+# engine + CLI code) plus pyproject.toml (read at runtime by
+# app/cli/version.py's tomllib fallback for `--version` on an
+# editable/no-metadata install path -- see that module's docstring).
+# Deliberately NOT copying the rest of the repo (tests/, docs/,
+# database/, frontend-handoff/, the FastAPI-only app/api|db|models
+# packages, etc.) -- none of it is reachable from `vulnscan`, and the
+# app/cli engine-purity rule (no app.db/app.api/SQLAlchemy/FastAPI
+# imports under app/cli or app/engine) means none of it needs to be
+# present for the CLI to run correctly.
+COPY --chown=appuser:appuser app ./app
+COPY --chown=appuser:appuser pyproject.toml .
+
+USER appuser
+
+ENTRYPOINT ["vulnscan"]
+# No CMD/default args -- `docker run vulnscan-image scan example.com`
+# (or --help, or list-modules, etc.) supplies the subcommand, matching
+# a normal CLI tool's invocation shape rather than a server's.

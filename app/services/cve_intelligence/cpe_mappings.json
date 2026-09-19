@@ -1,0 +1,23 @@
+{
+  "_comment": "technology_name (lowercase, matches technology_scanner's detected 'name' field lowercased) -> CPE vendor/product. CVE_CORRELATION.md section 2: a config file, not code -- adding an entry is a config change, not a code change. Seed set covers what technology_scanner can currently detect (Server header, X-Powered-By, generator meta tag, jQuery); expand as technology_scanner's detection grows. NOT verified against live NVD data in this sandbox (no network access) -- vendor/product strings below are my best-effort mapping from training knowledge of real-world CPE dictionary entries, and should be spot-checked against https://nvd.nist.gov/products/cpe/search before being trusted in production.",
+  "nginx": { "vendor": "f5", "product": "nginx" },
+  "apache": { "vendor": "apache", "product": "http_server" },
+  "wordpress": { "vendor": "wordpress", "product": "wordpress" },
+  "drupal": { "vendor": "drupal", "product": "drupal" },
+  "joomla": { "vendor": "joomla", "product": "joomla" },
+  "php": { "vendor": "php", "product": "php" },
+  "jquery": { "vendor": "jquery", "product": "jquery" },
+  "microsoft-iis": { "vendor": "microsoft", "product": "internet_information_services" },
+  "iis": { "vendor": "microsoft", "product": "internet_information_services" },
+  "express": { "vendor": "expressjs", "product": "express" },
+  "django": { "vendor": "djangoproject", "product": "django" },
+  "flask": { "vendor": "palletsprojects", "product": "flask" },
+  "openssl": { "vendor": "openssl", "product": "openssl" },
+  "tomcat": { "vendor": "apache", "product": "tomcat" },
+  "nodejs": { "vendor": "nodejs", "product": "node.js" },
+  "_comment_service_scanner": "Added for service_scanner's real-enumeration probes (SSH/Redis/PostgreSQL/MySQL). Same caveat as above: best-effort from training knowledge, not verified against a live NVD lookup in this sandbox -- spot-check before trusting in production.",
+  "openssh": { "vendor": "openbsd", "product": "openssh" },
+  "redis": { "vendor": "redis", "product": "redis" },
+  "postgresql": { "vendor": "postgresql", "product": "postgresql" },
+  "mysql": { "vendor": "mysql", "product": "mysql" }
+}

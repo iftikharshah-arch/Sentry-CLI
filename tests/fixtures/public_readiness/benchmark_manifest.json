@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "measurement_repetitions": 5,
+  "safety": "Local mocks or loopback fixtures only; no public targets, credentials, or exploit payloads.",
+  "cases": [
+    {"id": "secure-cookie", "expected": "no insecure_cookie_flags finding", "request_cap": 3, "timeout_seconds": 5},
+    {"id": "cookie-value-redaction", "expected": "cookie value absent from serialized JSON", "request_cap": 1, "timeout_seconds": 5},
+    {"id": "csrf-static-observation", "expected": "unverified observation with action URL", "request_cap": 3, "timeout_seconds": 5},
+    {"id": "email-www-suppression", "expected": "policy queried at conventional apex, not www hostname", "request_cap": 0, "timeout_seconds": 5},
+    {"id": "cve-medium-candidate", "expected": "candidate/manual-review; not confirmed vulnerability", "request_cap": 0, "timeout_seconds": 5},
+    {"id": "multi-address-coverage", "expected": "selected and unscanned addresses disclosed", "request_cap": 0, "timeout_seconds": 5},
+    {"id": "tls-session-scope", "expected": "one negotiated session limitation disclosed", "request_cap": 1, "timeout_seconds": 5}
+  ],
+  "metrics": ["false_positive_rate", "false_negative_rate", "coverage", "repeat_stability"],
+  "note": "This is a benchmark plan, not measured accuracy evidence."
+}

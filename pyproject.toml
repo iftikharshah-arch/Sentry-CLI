@@ -1,0 +1,71 @@
+[project]
+name = "vulnerability-scanner-backend"
+version = "0.1.0"
+description = "Backend for the Web-Based Vulnerability Scanner with CVE Intelligence Integration"
+requires-python = ">=3.11"
+# The engine's own runtime deps -- gatekeeper-added during round-2
+# integration (see HANDOFF_cliB_integration.md, Prompt 8's packaging
+# handoff): previously only declared in requirements.txt, which meant
+# `pip install .[cli]` alone installed typer+rich but NOT httpx/
+# dnspython/pydantic, which app/engine/ actually needs at runtime --
+# Dockerfile.cli had to work around this with its own hardcoded pins.
+# Fixed at the source here instead, so `pip install .[cli]` is
+# sufficient on its own everywhere, and the version pins live in one
+# place. Kept identical to requirements.txt's own pins.
+dependencies = [
+    "httpx==0.27.2",
+    "dnspython==2.6.1",
+    "pydantic==2.9.2",
+    "pydantic-settings==2.6.0",
+    "packaging==24.2",
+    # Bundles a Public Suffix List snapshot; runtime fetching is disabled in
+    # the scanner so mail-policy classification stays offline and deterministic.
+    "tldextract==5.3.2",
+]
+
+[project.optional-dependencies]
+# CLI-only install: `pip install .[cli]` -- deliberately excludes
+# fastapi/sqlalchemy/alembic/etc. A standalone scan needs only the
+# engine's own deps (httpx, dnspython, pydantic -- see requirements.txt)
+# plus these two.
+cli = ["typer==0.12.5", "rich==13.9.4", "click==8.1.7"]
+
+[project.scripts]
+vulnscan = "app.cli.main:app"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+# Gatekeeper Phase 2 fix (see HANDOFF_claude1_injection_scanners.md and
+# HANDOFF_claude4_network_scanners.md, both of which independently hit
+# and flagged this): without this section, setuptools' flat-layout
+# auto-discovery finds docker/, database/, and configuration/ alongside
+# app/ as candidate top-level packages (they contain .py files -- e.g.
+# alembic migration scripts, docker entrypoint scripts -- even without
+# an __init__.py, which is enough for setuptools' PEP 420 namespace-
+# package heuristic to treat them as ambiguous candidates) and refuses
+# to guess, failing every `pip install -e .` / `pip install .[cli]`
+# with "Multiple top-level packages discovered in a flat-layout:
+# ['app', 'docker', 'database', 'configuration']". This is the project's
+# own documented install command, so this bug meant it didn't work out
+# of the box for anyone setting the project up fresh -- including, per
+# both handoffs above, most of the parallel accuracy-testing sessions
+# for this very task pack, several of which had to work around it with
+# a manual PYTHONPATH or a direct pinned-dependency install instead of
+# the documented command. Explicitly scoping discovery to `app` and its
+# submodules removes the ambiguity rather than relying on auto-discovery
+# to guess correctly.
+include = ["app*"]

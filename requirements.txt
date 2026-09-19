@@ -1,0 +1,48 @@
+# --- Web framework ---
+fastapi==0.141.1
+uvicorn[standard]==0.32.0
+pydantic==2.9.2
+pydantic-settings==2.6.0
+email-validator==2.2.0
+
+# --- Database ---
+sqlalchemy[asyncio]==2.0.36
+asyncpg==0.30.0
+alembic==1.13.3
+
+# --- Security ---
+argon2-cffi==23.1.0
+pyjwt==2.13.0
+
+# --- Scanning ---
+httpx==0.27.2
+dnspython==2.6.1
+
+# --- CVE Engine (CVE_CORRELATION.md section 4: standard version-comparison library, not hand-rolled) ---
+packaging==24.2
+tldextract==5.3.2
+
+# --- Report Generation (REPORT_SPECIFICATION.md section 3: WeasyPrint named as example rendering tech) ---
+jinja2==3.1.6
+weasyprint==69.0
+reportlab==4.2.5  # Portable PDF fallback when WeasyPrint native libraries are unavailable (notably Windows dev)
+
+# --- Testing ---
+pytest==9.0.3
+pytest-asyncio==1.4.0
+pytest-dotenv==0.5.2
+pytest-cov==7.1.0
+
+# --- Dev tooling ---
+ruff==0.7.1
+
+# --- Monitoring (Claude B / perf pass): Prometheus exposition format
+# for GET /metrics. Pure infra dependency, no app/business-logic use. ---
+prometheus-client==0.21.0
+
+# --- Scheduling (Claude B, background scheduler loop): standard cron
+# expression evaluation for recurrence_type="custom" schedules. Not
+# hand-rolling cron parsing -- croniter is the well-established choice
+# for this in Python, minimal surface (just next-fire-time
+# computation, nothing else used from it). ---
+croniter==5.0.1

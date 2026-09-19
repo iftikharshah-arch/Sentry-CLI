@@ -1,0 +1,19 @@
+# Never needed inside the image; keeps it smaller and avoids
+# accidentally shipping local dev/test artifacts or secrets.
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.coverage
+htmlcov/
+.env
+.env.*
+!.env.example
+.git/
+.gitignore
+.venv/
+venv/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+README.md
