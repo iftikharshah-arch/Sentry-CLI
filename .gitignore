@@ -10,3 +10,18 @@ data/reports/
 *.log
 .env
 
+.env
+*.pem
+*.key
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.sqlite
+*.db
+*.log
+reports/
+scans/
+.vscode/
+.idea/
+Thumbs.db
