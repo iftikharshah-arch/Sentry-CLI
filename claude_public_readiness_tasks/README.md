@@ -1,3 +1,9 @@
+# Authors
+- Iftikhar Hassan Shan
+- Owais Abbas
+- Muhammad Salman 
+
+
 # Public Readiness Claude Task Bundles
 
 These ten tasks implement the approved P0/P1 plan from `PUBLIC_READINESS_PHASE1_AUDIT.md`.
