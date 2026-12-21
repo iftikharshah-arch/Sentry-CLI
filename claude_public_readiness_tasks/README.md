@@ -1,6 +1,6 @@
 # Authors
-- Iftikhar Hassan Shan
-- Owais Abbas
+- Iftikhar Hassan Shan (@iftikharshah-arch)
+- Owais Abbas (@Awais-Abbas)
 - Muhammad Salman 
 
 
